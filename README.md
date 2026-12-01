@@ -168,6 +168,8 @@ src/benchmarks/shared_folds/scripts/run_chromagrt_kfold.sh \
 
 The complete workflow and the input-ablations are documented
 in [the shared-fold benchmark README](src/benchmarks/shared_folds/README.md).
+The [CC ablation matrix](experiments/cc_ablations/README.md) documents the
+condition-disjoint experiments, fitting and evaluation commands, and paired metrics.
 
 ### GraphormerRT
 

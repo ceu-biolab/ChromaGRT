@@ -44,6 +44,10 @@ def _run_graphormer_rt_evaluator(args: argparse.Namespace, predictions_path: Pat
 
     data_dir = args.data_dir.resolve()
     env = os.environ.copy()
+    python_paths = [str(upstream_dir / "fairseq"), str(upstream_dir)]
+    if env.get("PYTHONPATH"):
+        python_paths.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(python_paths)
     env["GRAPHORMER_RT_RP_CSV"] = str(args.csv or data_dir / "report_rp.csv")
     env["GRAPHORMER_RT_RP_METADATA"] = str(args.metadata or data_dir / "RP_metadata.pickle")
     env["GRAPHORMER_RT_TRAIN_FRACTION"] = str(args.train_fraction)
@@ -206,6 +210,7 @@ def main() -> None:
         "split": args.split,
         "split_mode": args.split_mode,
         "split_seed": str(args.split_seed),
+        "seed": str(args.seed),
         "manifest": str(args.manifest.resolve()) if args.manifest else "",
         "predictions": str(predictions_path),
         "encoder_layers": str(args.encoder_layers),

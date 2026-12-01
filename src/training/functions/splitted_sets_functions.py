@@ -201,7 +201,7 @@ def get_scaled_datasets (df, train_input_scaler):
     return final_df
 
 
-def get_deterministic_input_data(df):
+def get_deterministic_input_data(df, *, fold_metadata_means=None):
     """
     Apply deterministic chromatographic-condition normalization.
 
@@ -212,8 +212,10 @@ def get_deterministic_input_data(df):
     """
     global _deterministic_fold_imputer, _deterministic_pending_splits
 
-    split = _split_name(df)
-    if split == "train":
+    split = _split_name(df) if fold_metadata_means is None else None
+    if fold_metadata_means is not None:
+        final_df = _apply_fold_metadata_imputer(df, fold_metadata_means)
+    elif split == "train":
         _deterministic_fold_imputer = _fit_fold_metadata_imputer(df)
         _deterministic_pending_splits = {"valid", "test"}
         final_df = _apply_fold_metadata_imputer(df, _deterministic_fold_imputer)

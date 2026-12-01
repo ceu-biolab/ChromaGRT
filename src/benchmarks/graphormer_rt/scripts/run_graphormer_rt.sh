@@ -24,6 +24,7 @@ export GRAPHORMER_RT_TRAIN_FRACTION="${GRAPHORMER_RT_TRAIN_FRACTION:-0.8}"
 export GRAPHORMER_RT_VAL_FRACTION="${GRAPHORMER_RT_VAL_FRACTION:-0.1}"
 export GRAPHORMER_RT_SPLIT_MODE="${GRAPHORMER_RT_SPLIT_MODE:-random}"
 export GRAPHORMER_RT_SPLIT_SEED="${GRAPHORMER_RT_SPLIT_SEED:-23}"
+MODEL_SEED="${GRAPHORMER_RT_SEED:-23}"
 
 mkdir -p "${SAVE_DIR}"
 cd "${UPSTREAM_DIR}/examples/property_prediction"
@@ -54,7 +55,7 @@ python -m fairseq_cli.train \
     --batch-size 64 \
     --num-workers "${GRAPHORMER_RT_NUM_WORKERS:-16}" \
     --ddp-backend=legacy_ddp \
-    --seed 23 \
+    --seed "${MODEL_SEED}" \
     --user-data-dir report_rp_training_dataset \
     --dataset-name RT_Library \
     --task graph_prediction_with_flag \
@@ -101,6 +102,6 @@ if [ "${GRAPHORMER_RT_EVAL_AFTER_TRAIN:-1}" = "1" ]; then
             --mlp-layers 5 \
             --num-workers "${GRAPHORMER_RT_NUM_WORKERS:-16}" \
             --batch-size 64 \
-            --seed 23
+            --seed "${MODEL_SEED}"
     done
 fi

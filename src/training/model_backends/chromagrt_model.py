@@ -77,15 +77,20 @@ class ChromaGRTRegressor(pl.LightningModule):
         self.tanaka_missing_indices = tuple(
             int(index) for index in self.config.get("tanaka_missing_indices", ())
         )
+        self.tanaka_mask_values = tuple(
+            float(value) for value in self.config.get("tanaka_mask_values", (0.0,) * len(TANAKA_COLUMNS))
+        )
         if self.tanaka_block_dropout > 0.0:
             expected_size = len(TANAKA_COLUMNS)
+            expected_missing = 0 if self.config.get("tanaka_mask_without_missingness") else expected_size
             if (
                 len(self.tanaka_value_indices) != expected_size
-                or len(self.tanaka_missing_indices) != expected_size
+                or len(self.tanaka_missing_indices) != expected_missing
+                or len(self.tanaka_mask_values) != expected_size
             ):
                 raise ValueError(
                     f"Expected {expected_size} Tanaka value indices and "
-                    f"{expected_size} missingness indices"
+                    f"{expected_missing} missingness indices"
                 )
             all_indices = (
                 *self.tanaka_value_indices,
@@ -200,16 +205,17 @@ class ChromaGRTRegressor(pl.LightningModule):
         tanaka_values = masked_conditions[:, self.tanaka_value_indices]
         masked_conditions[:, self.tanaka_value_indices] = torch.where(
             row_mask,
-            torch.zeros_like(tanaka_values),
+            tanaka_values.new_tensor(self.tanaka_mask_values),
             tanaka_values,
         )
 
-        missingness = masked_conditions[:, self.tanaka_missing_indices]
-        masked_conditions[:, self.tanaka_missing_indices] = torch.where(
-            row_mask,
-            torch.ones_like(missingness),
-            missingness,
-        )
+        if self.tanaka_missing_indices:
+            missingness = masked_conditions[:, self.tanaka_missing_indices]
+            masked_conditions[:, self.tanaka_missing_indices] = torch.where(
+                row_mask,
+                torch.ones_like(missingness),
+                missingness,
+            )
         return masked_conditions
 
     def _encode_conditions(self, batch):

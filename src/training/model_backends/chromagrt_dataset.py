@@ -35,7 +35,7 @@ MOLECULAR_DESCRIPTOR_COLUMNS = ("mono_iso_mass", "xlogp")
 EXCLUDABLE_MOLECULAR_DESCRIPTORS = frozenset(MOLECULAR_DESCRIPTOR_COLUMNS)
 
 
-def resolve_tanaka_indices(condition_columns):
+def resolve_tanaka_indices(condition_columns, *, mask_without_missingness=False):
     """Return Tanaka value and missingness positions in a condition vector."""
     columns = tuple(condition_columns)
     duplicated = [column for column in set(columns) if columns.count(column) > 1]
@@ -44,17 +44,20 @@ def resolve_tanaka_indices(condition_columns):
             "Condition columns contain duplicates: " + ", ".join(sorted(duplicated))
         )
 
-    required = (*TANAKA_COLUMNS, *TANAKA_MISSING_COLUMNS)
+    missingness = () if mask_without_missingness else TANAKA_MISSING_COLUMNS
+    if mask_without_missingness and any(column in columns for column in TANAKA_MISSING_COLUMNS):
+        raise ValueError("A value-only Tanaka mask requires an input without missingness indicators")
+    required = (*TANAKA_COLUMNS, *missingness)
     missing = [column for column in required if column not in columns]
     if missing:
         raise ValueError(
-            "Tanaka block dropout requires all Tanaka values and missingness "
-            "indicators. Missing columns: " + ", ".join(missing)
+            "Tanaka block dropout requires every column of the selected Tanaka representation. "
+            "Missing columns: " + ", ".join(missing)
         )
 
     return (
         tuple(columns.index(column) for column in TANAKA_COLUMNS),
-        tuple(columns.index(column) for column in TANAKA_MISSING_COLUMNS),
+        tuple(columns.index(column) for column in missingness),
     )
 
 

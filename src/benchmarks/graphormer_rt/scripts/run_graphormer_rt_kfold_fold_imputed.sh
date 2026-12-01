@@ -60,9 +60,15 @@ for manifest in "${manifests[@]}"; do
       bash "${PROJECT_ROOT}/src/benchmarks/graphormer_rt/scripts/run_graphormer_rt.sh"
 done
 
-"${CONDA_EXE}" run --no-capture-output -n "${GRAPHORMER_RT_SUMMARY_CONDA_ENV:-chromagrt}" \
-  python -m src.benchmarks.shared_folds.summarize_kfold_results \
-    --kind graphormer_rt \
-    --results-root "${RESULT_ROOT}"
+if [ "${GRAPHORMER_RT_EVAL_AFTER_TRAIN:-1}" = "1" ]; then
+    case ",${GRAPHORMER_RT_EVAL_SPLITS:-valid,test}," in
+        *,test,*)
+            "${CONDA_EXE}" run --no-capture-output -n "${GRAPHORMER_RT_SUMMARY_CONDA_ENV:-chromagrt}" \
+              python -m src.benchmarks.shared_folds.summarize_kfold_results \
+                --kind graphormer_rt \
+                --results-root "${RESULT_ROOT}"
+            ;;
+    esac
+fi
 
 echo "results: ${RESULT_ROOT}"
