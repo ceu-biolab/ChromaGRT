@@ -3,8 +3,21 @@
 Run from the repo root:
     python -m experiments.two_step_calibration.run_cc_calibration [--folds 0 1] [--plot-dir DIR]
 
-Writes calibration_reps.tsv, systems.tsv and metadata.json to --out-dir. Aggregation
-(LaTeX tables) belongs to a separate script. All RT are in seconds; fits run in minutes.
+Writes calibration_reps.tsv, systems.tsv and metadata.json to --out-dir (default
+logs/two_step_calibration/cc, overwritten on each run; metadata.json records the commit,
+inputs and time). Aggregation (LaTeX tables) belongs to a separate script. All RT are in
+seconds; fits run in minutes.
+
+Graphormer-RT predictions are joined to the benchmark rows by experiments.cc_ablations, which
+imports torch and the training stack. The joined predictions are cached once in
+logs/two_step_calibration/cache/ (--rebuild-graphormer-cache to refresh); later runs read the
+cache and need only numpy, scipy and pandas. First run / rebuild:
+    uv run --no-project --with numpy --with scipy --with pandas --with matplotlib \
+        --with scikit-learn --with torch --with lightning --with rdkit \
+        python -m experiments.two_step_calibration.run_cc_calibration
+Later runs:
+    uv run --no-project --with numpy --with scipy --with pandas --with matplotlib \
+        python -m experiments.two_step_calibration.run_cc_calibration
 
 Anchors are selected by molecule_id (select_anchor_ids) and are identical across models for
 both strategies: "random" (uniform) and "stratified" (equal-width bins of the observed RT,
@@ -37,6 +50,9 @@ CHROMAGRT_RUNS = {
 }
 GRAPHORMER_RUN = "logs/benchmarks/graphormer_rt_cc_corrected_20260923_033253"
 GRAPHORMER_KEY = "graphormer_rt"
+GRAPHORMER_CACHE = Path("logs/two_step_calibration/cache/graphormer_rt_cc_test.tsv")
+GRAPHORMER_CACHE_COLUMNS = ["fold", "cc_id", "molecule_id", "rt", "pred_rt"]
+DEFAULT_OUT_DIR = Path("logs/two_step_calibration/cc")
 ALL_MODELS = [*CHROMAGRT_RUNS, GRAPHORMER_KEY]
 MANIFEST = Path("fold_manifests/article-v1/cc_10fold.tsv")
 CONDITION_MAP = Path("fold_manifests/article-v1/cc_id_to_dir_id.tsv")
@@ -67,8 +83,12 @@ def load_chromagrt(model, fold):
     return pd.read_csv(paths[0], sep="\t", dtype={"molecule_id": str})[["molecule_id", "rt", "pred_rt"]]
 
 
-def load_graphormer_predictions(data_root):
-    """All-fold Graphormer-RT test predictions (seconds), via experiments.cc_ablations."""
+def build_graphormer_predictions(data_root):
+    """All-fold Graphormer-RT test predictions (seconds), via experiments.cc_ablations.
+
+    The import pulls in the training stack (torch, lightning, rdkit, scikit-learn), so it
+    is only done when the cache below is missing or a rebuild is requested.
+    """
     from experiments.cc_ablations.data import read_manifest, read_raw_conditions
     from experiments.cc_ablations.graphormer_reference import load_reference
     raw_root = data_root / "RepoRT_RP" / "raw_data"
@@ -76,7 +96,36 @@ def load_graphormer_predictions(data_root):
     raw = read_raw_conditions(CONDITION_MAP, raw_root / "raw_cc_data.tsv",
                               raw_root / "raw_grad_data.tsv", manifest.cc_id.unique())
     reference, _ = load_reference(Path(GRAPHORMER_RUN), asset_dir(data_root), manifest, raw)
-    return reference
+    return reference[GRAPHORMER_CACHE_COLUMNS]
+
+
+def load_graphormer_predictions(data_root, cache_path, rebuild=False):
+    """Graphormer-RT test predictions, read from a TSV cache built once with load_reference.
+
+    The cache (plus a sidecar JSON recording its source run and data root) lives in our own
+    logs directory, so the shared experiments.cc_ablations code is used unchanged and is only
+    imported when the cache is (re)built. Returns (DataFrame, description of the source).
+    """
+    sidecar = cache_path.with_suffix(".json")
+    source = {"graphormer_run": GRAPHORMER_RUN, "data_root": str(data_root)}
+    if cache_path.exists() and not rebuild:
+        recorded = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+        if {k: recorded.get(k) for k in source} != source:
+            raise ValueError(f"{cache_path} was built from {recorded or 'unknown inputs'}, not {source}; "
+                             "rerun with --rebuild-graphormer-cache")
+        cache = pd.read_csv(cache_path, sep="\t", dtype={"molecule_id": str, "cc_id": str})
+        if list(cache.columns) != GRAPHORMER_CACHE_COLUMNS:
+            raise ValueError(f"{cache_path} has columns {list(cache.columns)}; rerun with --rebuild-graphormer-cache")
+        print(f"Graphormer-RT predictions read from cache {cache_path}")
+        return cache, f"cache {cache_path} (built {recorded.get('built')})"
+    print("Building Graphormer-RT prediction cache via experiments.cc_ablations ...", flush=True)
+    predictions = build_graphormer_predictions(data_root)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    predictions.to_csv(cache_path, sep="\t", index=False)
+    sidecar.write_text(json.dumps({**source, "built": datetime.datetime.now().isoformat(),
+                                   "git": git_state(), "rows": len(predictions)}, indent=2))
+    print(f"Wrote {cache_path} ({len(predictions)} rows)")
+    return predictions, f"rebuilt into {cache_path}"
 
 
 def asset_dir(data_root):
@@ -282,10 +331,12 @@ def input_paths(models, folds, data_root):
     return paths
 
 
-def write_metadata(out_dir, args, models, gradient_validation, start, end, reps, systems):
+def write_metadata(out_dir, args, models, gradient_validation, start, end, reps, systems,
+                   graphormer_source=None):
     metadata = {
         "args": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()},
         "git": git_state(), "input_paths": input_paths(models, args.folds, args.data_root),
+        "graphormer_source": graphormer_source,
         "data_root": str(args.data_root), "asset_dir": str(asset_dir(args.data_root)),
         "gradient_validation": gradient_validation,
         "start_time": start.isoformat(), "end_time": end.isoformat(),
@@ -320,12 +371,15 @@ def parse_args(argv=None):
     parser.add_argument("--reps", type=int, default=20)
     parser.add_argument("--n-eval-min", type=int, default=5)
     parser.add_argument("--models", nargs="+", choices=ALL_MODELS, default=ALL_MODELS)
-    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR,
+                        help="output directory; existing outputs are overwritten (default: %(default)s)")
     parser.add_argument("--plot-dir", type=Path, default=None)
     parser.add_argument("--data-root", type=Path, default=Path("data_final"))
-    args = parser.parse_args(argv)
-    args.out_dir = args.out_dir or Path("logs/two_step_calibration") / datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    return args
+    parser.add_argument("--graphormer-cache", type=Path, default=GRAPHORMER_CACHE,
+                        help="TSV cache of the joined Graphormer-RT predictions (default: %(default)s)")
+    parser.add_argument("--rebuild-graphormer-cache", action="store_true",
+                        help="rebuild the cache via experiments.cc_ablations (needs torch, lightning, rdkit)")
+    return parser.parse_args(argv)
 
 
 def main(argv=None):
@@ -341,7 +395,10 @@ def main(argv=None):
     print("Gradient-length validation:", *[
         f"\n  {r['dir_id']} {r['name']}: {r['derived_seconds']} s (expected {r['known_min'] * 60}) "
         f"{'OK' if r['ok'] else 'MISMATCH'}" for r in gradient_validation])
-    graphormer = load_graphormer_predictions(args.data_root) if GRAPHORMER_KEY in args.models else None
+    graphormer, graphormer_source = None, None
+    if GRAPHORMER_KEY in args.models:
+        graphormer, graphormer_source = load_graphormer_predictions(
+            args.data_root, args.graphormer_cache, args.rebuild_graphormer_cache)
 
     rep_rows, system_rows = [], []
     for fold in args.folds:
@@ -355,7 +412,7 @@ def main(argv=None):
     reps.to_csv(args.out_dir / "calibration_reps.tsv", sep="\t", index=False)
     systems.to_csv(args.out_dir / "systems.tsv", sep="\t", index=False)
     write_metadata(args.out_dir, args, args.models, gradient_validation, start,
-                   datetime.datetime.now(), reps, systems)
+                   datetime.datetime.now(), reps, systems, graphormer_source)
     print_sanity(reps)
     print(f"\nWrote {args.out_dir} (skipped rows: {(reps.status == 'skipped').sum()} of {len(reps)})")
 
