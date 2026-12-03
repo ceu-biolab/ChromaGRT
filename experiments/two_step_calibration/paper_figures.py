@@ -11,18 +11,22 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-MODEL_ORDER = ["chromagrt_standard", "chromagrt_condition_shift", "graphormer_rt"]
+MODEL_ORDER = ["chromagrt_standard", "chromagrt_condition_shift", "chromagrt_condition_shift_reduced",
+               "graphormer_rt"]
 MODEL_LABELS = {
     "chromagrt_standard": "ChromaGRT (standard)",
     "chromagrt_condition_shift": r"ChromaGRT (det. norm.; $p_{\mathrm{T}}=0.50$)",
+    "chromagrt_condition_shift_reduced": r"ChromaGRT (det. norm.; $p_{\mathrm{T}}=0.50$; reduced metadata)",
     "graphormer_rt": "Graphormer-RT",
 }
 MODEL_COLORS = {  # Okabe-Ito, as in the manuscript figures
     "chromagrt_standard": "#0072B2",
     "chromagrt_condition_shift": "#D55E00",
+    "chromagrt_condition_shift_reduced": "#CC79A7",
     "graphormer_rt": "#009E73",
 }
-MODEL_MARKERS = {"chromagrt_standard": "o", "chromagrt_condition_shift": "^", "graphormer_rt": "s"}
+MODEL_MARKERS = {"chromagrt_standard": "o", "chromagrt_condition_shift": "^",
+                 "chromagrt_condition_shift_reduced": "D", "graphormer_rt": "s"}
 STRATEGY_LINESTYLE = {"random": "-", "stratified": "--"}
 STRATEGY_LABEL = {"random": "random anchors", "stratified": "stratified anchors"}
 DPI = 300
@@ -73,7 +77,7 @@ def plot_learning_curve(curve, oracle, base: Path):
     handles += [plt.Line2D([], [], color="0.3", linestyle=STRATEGY_LINESTYLE[s], label=STRATEGY_LABEL[s])
                 for s in STRATEGY_LINESTYLE]
     handles.append(plt.Line2D([], [], color="0.3", linestyle=":", label="oracle (in-sample fit)"))
-    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.17))
+    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.17))
     fig.tight_layout()
     _save(fig, base)
 
@@ -120,7 +124,8 @@ def plot_condition_mae(points, base: Path, highlight: dict, limits: tuple, n_anc
     limits: common (low, high) of both log axes; must cover all raw and calibrated MAEs.
     """
     _apply_style()
-    fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.7), sharex=True, sharey=True)
+    fig, axes = plt.subplots(2, 2, figsize=(5.4, 5.6), sharex=True, sharey=True)
+    axes = axes.ravel()
     ticks = [t for t in (3, 10, 30, 100, 300, 1000, 3000) if limits[0] <= t <= limits[1]]
     hot_points = []
     for ax, model in zip(axes, MODEL_ORDER):
@@ -146,10 +151,12 @@ def plot_condition_mae(points, base: Path, highlight: dict, limits: tuple, n_anc
         ax.set_yticks(ticks, [str(t) for t in ticks])
         ax.minorticks_off()
         ax.grid(color="0.9", linewidth=0.5)
-        ax.set_title(MODEL_LABELS[model], fontsize=7)
-        ax.set_xlabel("Uncalibrated MAE (s)")
+        ax.set_title(MODEL_LABELS[model].replace("; reduced", ";\nreduced"), fontsize=7)  # fit panel width
         ax.set_aspect("equal")
-    axes[0].set_ylabel(f"Calibrated MAE (s), {n_anchor} anchors")
+    for ax in axes[2:]:
+        ax.set_xlabel("Uncalibrated MAE (s)")
+    for ax in axes[::2]:
+        ax.set_ylabel(f"Calibrated MAE (s), {n_anchor} anchors")
     fig.tight_layout()
     for ax, hot in hot_points:  # needs the final layout to measure text extents
         _place_labels(fig, ax, hot, highlight)

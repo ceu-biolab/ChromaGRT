@@ -47,6 +47,9 @@ CHROMAGRT_RUNS = {
         "logs/lr_reduce_5e5_standardized_d005_tanaka_cc_20260914_074934/fold_{k}/*/Results.tsv",
     "chromagrt_condition_shift":
         "logs/tanaka_block_dropout_p050_d005_cc_20260924_182143/fold_{k}/*/Results.tsv",
+    # condition-shift with the reduced (Graphormer-RT-shared) metadata
+    "chromagrt_condition_shift_reduced":
+        "logs/cc_ablations/condition_shift_graphormer_shared/seed_42/fold_{k}/predictions.tsv",
 }
 GRAPHORMER_RUN = "logs/benchmarks/graphormer_rt_cc_corrected_20260923_033253"
 GRAPHORMER_KEY = "graphormer_rt"

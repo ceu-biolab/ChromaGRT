@@ -44,7 +44,7 @@ BENCHMARKS = {  # dir_id -> (name, short label used in figure annotations)
 SHORT_NAMES = {"0002": "FEM", "0003": "IPB", "0009": "RIKEN", "0019": "Eawag", "0054": "LIFE old",
                "0055": "LIFE new", "0390": "0390", "0391": "0391"}
 MODEL_SUFFIX = {"chromagrt_standard": "Standard", "chromagrt_condition_shift": "DetNorm",
-                "graphormer_rt": "Graphormer"}
+                "chromagrt_condition_shift_reduced": "DetNormReduced", "graphormer_rt": "Graphormer"}
 KEY_COLUMNS = ["fold", "cc_id", "dir_id", "model"]
 REPS_COLUMNS = [*KEY_COLUMNS, "strategy", "n_anchor", "rep", "status", "n_rows", "n_eval",
                 "gradient_seconds", "used", "n_ols",
