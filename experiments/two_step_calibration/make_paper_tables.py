@@ -323,21 +323,17 @@ def make_t1(reps_ok, n_anchor: int, n_total: int, setup: Setup) -> str:
     body = to_tabular(frame, column_format, width=r"\textwidth", hline_between_rows=True)
     caption = fill(
         r"Retention-time prediction for held-out chromatographic conditions (CC scenario) before and after "
-        r"anchor-based calibration. For each held-out RepoRT dataset, $n$ anchor compounds were drawn from its "
-        r"test observations, used to fit a non-decreasing, non-negative quadratic mapping from predicted to "
-        r"observed RT (robust LAD fit, outlier removal and least-squares refit; Methods), and excluded from "
-        r"scoring. Anchors were drawn uniformly at random (random) or one per equal-width interval of observed "
-        r"RT (stratified), with identical anchors for all models; results are averaged over @reps@ draws. "
-        r"Uncalibrated and calibrated predictions are scored on the same compounds, restricted to the @s@ of "
-        r"@t@ datasets with at least $@n@+@emin@$ test observations. "
-        r"Each cell reports MAE, RMSE, MRE and MAE normalized by gradient length (nMAE) on consecutive lines as "
-        r"sample-count-weighted aggregate $\pm$ sample-count-weighted standard deviation across the ten folds, "
-        r"each computed within every draw and then averaged over draws; "
-        r"MAE and RMSE in seconds, MRE and nMAE in percent. An asterisk denotes a significant difference from "
-        r"Graphormer-RT and a dagger a significant difference from the uncalibrated predictions of the same "
-        r"model, both in fold-level MAE (two-sided paired $t$-test across folds, $\alpha=0.05$); each comparison "
-        r"uses the uncalibrated predictions of the same compounds (same anchors and draws), so the reference "
-        r"for the stratified column differs slightly from the displayed uncalibrated column.",
+        r"calibration with @n@ anchor compounds per dataset, drawn at random or stratified by observed RT, on "
+        r"the @s@ of @t@ held-out datasets with at least $@n@+@emin@$ test observations. Uncalibrated and "
+        r"calibrated predictions are scored on the same non-anchor compounds; the uncalibrated column uses "
+        r"the compounds left by random anchors, and stratified results are tested against the uncalibrated "
+        r"predictions of their own non-anchor compounds. Each cell reports MAE, RMSE, MRE "
+        r"and nMAE on consecutive lines as weighted aggregate $\pm$ sample-count-weighted standard deviation "
+        r"across the ten test folds, averaged over @reps@ anchor draws. MAE and RMSE are expressed in seconds, "
+        r"MRE and nMAE as percentages. An asterisk denotes a significant difference from Graphormer-RT in the "
+        r"same column (uncalibrated or calibrated with the same anchors), and a dagger a significant difference "
+        r"from the uncalibrated predictions of the same model, both in fold-level MAE (two-sided paired "
+        r"$t$-test, $\alpha=0.05$).",
         s=len(dirs), t=n_total, n=n_anchor, reps=setup.reps, emin=setup.n_eval_min)
     return table_environment(body, caption, "tab:2-step:cc-calibration")
 
@@ -373,14 +369,14 @@ def make_t2(reps_ok, systems, n_anchor: int, setup: Setup, label: str) -> str:
                 row[columns[2]] = benchmark_cell(*draws_summary(reps_ok, model, n_anchor, dir_id))
             rows.append(row)
     body = to_tabular(pd.DataFrame(rows), r"@{}lcc@{}")
-    caption = (r"Calibration on the literature benchmark datasets contained in RepoRT. Predictions come from "
-               r"the CC folds in which each dataset's chromatographic condition was held out. Values are MAE in "
-               r"seconds and, in parentheses, MAE as a percentage of the gradient length (nMAE); the dataset "
-               r"identifier and gradient length are given in the first column. The uncalibrated MAE is computed on "
-               r"exactly the same compounds as the calibrated one (mean over the draws of the raw predictions on the "
-               rf"non-anchor compounds). Calibrated values are mean $\pm$ standard deviation over {setup.reps} draws "
-               rf"of {n_anchor} random anchors. A dash marks datasets with fewer than ${n_anchor}+{setup.n_eval_min}$ "
-               r"test observations. UniToyama Atlantis is not included because its gradient program is not available.")
+    dash_note = (rf"A dash marks datasets with fewer than ${n_anchor}+{setup.n_eval_min}$ test observations. "
+                 if any("---" in str(row.get(columns[1], "")) for row in rows) else "")
+    caption = (r"Calibration on the literature benchmark datasets contained in RepoRT, each held out in the CC "
+               r"folds. Values are MAE in seconds and, in parentheses, nMAE in percent; the first column gives "
+               rf"the dataset identifier and gradient length. Calibrated values are mean $\pm$ standard deviation "
+               rf"over {setup.reps} draws of {n_anchor} random anchors, and uncalibrated values are scored on the "
+               rf"same non-anchor compounds. {dash_note}UniToyama Atlantis is not included because its gradient "
+               r"program is not available.")
     return table_environment(body, caption, label, size=r"\footnotesize")
 
 
@@ -422,15 +418,12 @@ def make_t3(summaries, oracle, curve_n, n_fixed, setup: Setup) -> str:
             rows.append(row)
     body = to_tabular(pd.DataFrame(rows), r"@{}l*{" + str(len(columns) - 1) + r"}{c}@{}")
     caption = fill(
-        r"Learning curve of anchor-based calibration on a fixed set of @n@ CC datasets, namely those with at "
-        r"least $@max@+@emin@$ test observations, so that every column is scored on the same datasets. Each cell "
-        r"gives MAE in seconds (first line) and nMAE in percent of the gradient length (second line) as "
-        r"sample-count-weighted aggregate $\pm$ sample-count-weighted standard deviation across the ten folds, "
-        r"computed within each draw and then averaged over draws; "
-        r"calibrated columns are scored on non-anchor compounds and use @reps@ anchor draws. "
-        r"Uncalibrated and oracle values (shown once per model) use all test observations of the datasets. "
-        r"The oracle is the same robust monotone quadratic calibration fitted on all observations of each "
-        r"dataset (in-sample); it is a diagnostic and not an estimate of achievable performance.",
+        r"Learning curve of anchor-based calibration on a fixed set of @n@ CC datasets with at least "
+        r"$@max@+@emin@$ test observations. Each cell gives MAE in seconds (first line) and nMAE in percent "
+        r"(second line) as weighted aggregate $\pm$ sample-count-weighted standard deviation across the ten "
+        r"test folds, averaged over @reps@ anchor draws for the calibrated columns. Uncalibrated and oracle "
+        r"values use all test observations. The oracle is the calibration fitted on all observations of each "
+        r"dataset (in-sample diagnostic).",
         n=n_fixed, max=max(curve_n), emin=setup.n_eval_min, reps=setup.reps)
     return table_environment(body, caption, "tab:2-step:learning-curve",
                              size=r"\footnotesize" "\n" r"\setlength{\tabcolsep}{3pt}")
@@ -492,16 +485,14 @@ def make_t4(reps_ok, systems, n_anchor: int, folds_contain_cc26: bool, setup: Se
                         sub_header=["Uncal.", f"${n_anchor}$ anchors"] * 2)
     note = "" if folds_contain_cc26 else " (WARNING: fold 0 holds more than this condition)"
     caption = fill(
-        r"Effect of the largest held-out condition, shared by RepoRT datasets \texttt{0390} and \texttt{0391} "
-        r"(fold 0), on calibration@note@. (a) Per-model MAE (s) before calibration, mean signed error "
-        r"(predicted minus observed; seconds), the share of the MAE it accounts for, MAE after calibration with "
-        r"@n@ random anchors (mean $\pm$ standard deviation over @reps@ draws, the two datasets pooled by number of "
-        r"scored compounds) and the oracle MAE (calibration fitted on all observations; in-sample diagnostic). "
-        r"Uncalibrated MAE is scored on the same non-anchor compounds as the calibrated MAE (mean over draws); bias and oracle use all observations. (b) Aggregate CC MAE (s) over all folds and "
-        r"over the nine folds without this condition, as sample-count-weighted aggregate $\pm$ weighted standard "
-        r"deviation across folds, on the datasets with at least $@n@+@emin@$ test observations; aggregates are computed within each draw "
-        r"and then averaged over draws.",
-        note=note, n=n_anchor, reps=setup.reps, emin=setup.n_eval_min)
+        r"Effect of calibration on the largest held-out condition, shared by RepoRT datasets \texttt{0390} "
+        r"and \texttt{0391} (fold 0)@note@. (a) MAE (s) before calibration, mean signed error (s; predicted "
+        r"minus observed) and its share of the MAE, MAE after calibration with @n@ random anchors per dataset "
+        r"(separate mappings for the two datasets; mean "
+        r"$\pm$ standard deviation over @reps@ draws) and oracle MAE (in-sample diagnostic). (b) CC MAE (s) "
+        r"over all folds and over the nine folds without this condition, as weighted aggregate $\pm$ "
+        r"sample-count-weighted standard deviation across folds.",
+        note=note, n=n_anchor, reps=setup.reps)
     body = body_a + "\\par\\medskip\n" + body_b
     return table_environment(body, caption, "tab:2-step:cc26"), cc26
 
