@@ -35,7 +35,7 @@ DEFAULT_RESULTS_DIR = Path("logs/two_step_calibration/cc")
 DEFAULT_OUT_DIR = DEFAULT_RESULTS_DIR / "paper"
 METRICS = ["MAE", "RMSE", "MRE", "bias", "nMAE"]
 ALPHA = 0.05
-LARGE_N = 30  # second anchor budget shown in T1/T2
+LARGE_N = 30  # second anchor budget (supplementary benchmark table, macros)
 CC26_DIRS = ["0390", "0391"]
 BENCHMARKS = {  # dir_id -> (name, short label used in figure annotations)
     "0002": "FEM_long", "0003": "IPB_Halle", "0009": "RIKEN",
@@ -292,23 +292,22 @@ def t1_cell(summary: dict, marks: str) -> str:
     return makecell(lines)
 
 
-def make_t1(reps_ok, n_small: int, n_large: int, n_total: int, setup: Setup) -> str:
-    settings = [("Uncalibrated", "random", n_small, "raw"),
-                (f"{n_small} anchors (random)", "random", n_small, "cal"),
-                (f"{n_small} anchors (stratified)", "stratified", n_small, "cal"),
-                (f"{n_large} anchors (random)", "random", n_large, "cal")]
-    dirs_by_n = {n: calibratable_dirs(reps_ok, n) for n in (n_small, n_large)}
-    for _, strategy, n, _ in settings:
-        assert_same_systems(reps_ok, strategy, n)
-    summaries = {(m, label): summarize(reps_ok, m, strategy, n, prefix, dirs_by_n[n])
-                 for m in MODEL_ORDER for label, strategy, n, prefix in settings}
-    # Dagger reference: raw_* of exactly the same rows (strategy, n, draws, n_eval weights) as each column.
-    reference = {(m, label): summarize(reps_ok, m, strategy, n, "raw", dirs_by_n[n])
-                 for m in MODEL_ORDER for label, strategy, n, prefix in settings}
+def make_t1(reps_ok, n_anchor: int, n_total: int, setup: Setup) -> str:
+    settings = [("Uncalibrated", "random", "raw"),
+                (f"{n_anchor} anchors (random)", "random", "cal"),
+                (f"{n_anchor} anchors (stratified)", "stratified", "cal")]
+    dirs = calibratable_dirs(reps_ok, n_anchor)
+    for _, strategy, _ in settings:
+        assert_same_systems(reps_ok, strategy, n_anchor)
+    summaries = {(m, label): summarize(reps_ok, m, strategy, n_anchor, prefix, dirs)
+                 for m in MODEL_ORDER for label, strategy, prefix in settings}
+    # Dagger reference: raw_* of exactly the same rows (strategy, draws, n_eval weights) as each column.
+    reference = {(m, label): summarize(reps_ok, m, strategy, n_anchor, "raw", dirs)
+                 for m in MODEL_ORDER for label, strategy, prefix in settings}
     rows = []
     for model in MODEL_ORDER:
         row = {"Model": MODEL_LABELS[model]}
-        for label, strategy, n, prefix in settings:
+        for label, strategy, prefix in settings:
             marks = ""
             graph = summaries[("graphormer_rt", label)]
             if model != "graphormer_rt" and paired_p_value(
@@ -320,7 +319,7 @@ def make_t1(reps_ok, n_small: int, n_large: int, n_total: int, setup: Setup) -> 
             row[label] = t1_cell(summaries[(model, label)], marks)
         rows.append(row)
     frame = pd.DataFrame(rows)
-    column_format = r"@{}>{\raggedright\arraybackslash}m{0.24\textwidth}*{4}{>{\centering\arraybackslash}X}@{}"
+    column_format = r"@{}>{\raggedright\arraybackslash}m{0.24\textwidth}*{3}{>{\centering\arraybackslash}X}@{}"
     body = to_tabular(frame, column_format, width=r"\textwidth", hline_between_rows=True)
     caption = fill(
         r"Retention-time prediction for held-out chromatographic conditions (CC scenario) before and after "
@@ -330,8 +329,7 @@ def make_t1(reps_ok, n_small: int, n_large: int, n_total: int, setup: Setup) -> 
         r"scoring. Anchors were drawn uniformly at random (random) or one per equal-width interval of observed "
         r"RT (stratified), with identical anchors for all models; results are averaged over @reps@ draws. "
         r"Uncalibrated and calibrated predictions are scored on the same compounds, restricted to the @s@ of "
-        r"@t@ datasets with at least $n+@emin@$ test observations for $n=@ns@$ (first three columns) and to @l@ "
-        r"datasets for $n=@nl@$ (last column, compared with the uncalibrated predictions on those datasets). "
+        r"@t@ datasets with at least $@n@+@emin@$ test observations. "
         r"Each cell reports MAE, RMSE, MRE and MAE normalized by gradient length (nMAE) on consecutive lines as "
         r"sample-count-weighted aggregate $\pm$ sample-count-weighted standard deviation across the ten folds, "
         r"each computed within every draw and then averaged over draws; "
@@ -339,9 +337,8 @@ def make_t1(reps_ok, n_small: int, n_large: int, n_total: int, setup: Setup) -> 
         r"Graphormer-RT and a dagger a significant difference from the uncalibrated predictions of the same "
         r"model, both in fold-level MAE (two-sided paired $t$-test across folds, $\alpha=0.05$); each comparison "
         r"uses the uncalibrated predictions of the same compounds (same anchors and draws), so the reference "
-        r"for the stratified and @nl@-anchor columns differs slightly from the displayed uncalibrated column.",
-        s=len(dirs_by_n[n_small]), t=n_total, ns=n_small, nl=n_large, l=len(dirs_by_n[n_large]),
-        reps=setup.reps, emin=setup.n_eval_min)
+        r"for the stratified column differs slightly from the displayed uncalibrated column.",
+        s=len(dirs), t=n_total, n=n_anchor, reps=setup.reps, emin=setup.n_eval_min)
     return table_environment(body, caption, "tab:2-step:cc-calibration")
 
 
@@ -359,9 +356,8 @@ def draws_summary(reps_ok, model, n_anchor, dir_id):
     return rows.cal_MAE.mean(), rows.cal_MAE.std(ddof=1), rows.cal_nMAE.mean()
 
 
-def make_t2(reps_ok, systems, n_small: int, n_large: int, setup: Setup) -> str:
-    columns = ["Dataset", f"Uncal. ($n={n_small}$ rows)", f"{n_small} anchors",
-               f"Uncal. ($n={n_large}$ rows)", f"{n_large} anchors"]
+def make_t2(reps_ok, systems, n_anchor: int, setup: Setup, label: str) -> str:
+    columns = ["Dataset", "Uncalibrated", f"{n_anchor} anchors"]
     rows = []
     for model in MODEL_ORDER:
         rows.append(group_row(MODEL_LABELS[model], len(columns), columns))
@@ -369,25 +365,23 @@ def make_t2(reps_ok, systems, n_small: int, n_large: int, setup: Setup) -> str:
             system = systems[(systems.model == model) & (systems.dir_id == dir_id)].iloc[0]
             minutes = system.gradient_seconds / 60
             row = {"Dataset": f"{name.replace('_', chr(92) + '_')} (\\texttt{{{dir_id}}}, {minutes:g}~min)"}
-            for raw_column, cal_column, n in ((columns[1], columns[2], n_small), (columns[3], columns[4], n_large)):
-                rows_n = calibration_rows(reps_ok, model, "random", n, [dir_id])
-                if rows_n.empty:
-                    row[raw_column] = row[cal_column] = "---"
-                    continue
-                row[raw_column] = benchmark_cell(rows_n.raw_MAE.mean(), None, rows_n.raw_nMAE.mean())
-                draws = draws_summary(reps_ok, model, n, dir_id)
-                row[cal_column] = benchmark_cell(*draws)
+            rows_n = calibration_rows(reps_ok, model, "random", n_anchor, [dir_id])
+            if rows_n.empty:
+                row[columns[1]] = row[columns[2]] = "---"
+            else:
+                row[columns[1]] = benchmark_cell(rows_n.raw_MAE.mean(), None, rows_n.raw_nMAE.mean())
+                row[columns[2]] = benchmark_cell(*draws_summary(reps_ok, model, n_anchor, dir_id))
             rows.append(row)
-    body = to_tabular(pd.DataFrame(rows), r"@{}lcccc@{}")
+    body = to_tabular(pd.DataFrame(rows), r"@{}lcc@{}")
     caption = (r"Calibration on the literature benchmark datasets contained in RepoRT. Predictions come from "
                r"the CC folds in which each dataset's chromatographic condition was held out. Values are MAE in "
                r"seconds and, in parentheses, MAE as a percentage of the gradient length (nMAE); the dataset "
-               r"identifier and gradient length are given in the first column. Each calibrated column is preceded by the "
-               r"uncalibrated MAE on exactly the same compounds (mean over the draws of the raw predictions on the "
-               r"non-anchor compounds), which therefore varies slightly with $n$. Calibrated values are mean "
-               rf"$\pm$ standard deviation over {setup.reps} random anchor draws ({n_small} or {n_large} anchors). A dash marks datasets with fewer than $n+{setup.n_eval_min}$ test observations. "
-               r"UniToyama Atlantis is not included because its gradient program is not available.")
-    return table_environment(body, caption, "tab:2-step:benchmark-datasets", size=r"\footnotesize")
+               r"identifier and gradient length are given in the first column. The uncalibrated MAE is computed on "
+               r"exactly the same compounds as the calibrated one (mean over the draws of the raw predictions on the "
+               rf"non-anchor compounds). Calibrated values are mean $\pm$ standard deviation over {setup.reps} draws "
+               rf"of {n_anchor} random anchors. A dash marks datasets with fewer than ${n_anchor}+{setup.n_eval_min}$ "
+               r"test observations. UniToyama Atlantis is not included because its gradient program is not available.")
+    return table_environment(body, caption, label, size=r"\footnotesize")
 
 
 # ---------------------------------------------------------------- T3 / F1
@@ -438,7 +432,8 @@ def make_t3(summaries, oracle, curve_n, n_fixed, setup: Setup) -> str:
         r"The oracle is the same robust monotone quadratic calibration fitted on all observations of each "
         r"dataset (in-sample); it is a diagnostic and not an estimate of achievable performance.",
         n=n_fixed, max=max(curve_n), emin=setup.n_eval_min, reps=setup.reps)
-    return table_environment(body, caption, "tab:2-step:learning-curve", size=r"\footnotesize")
+    return table_environment(body, caption, "tab:2-step:learning-curve",
+                             size=r"\footnotesize" "\n" r"\setlength{\tabcolsep}{3pt}")
 
 
 def learning_curve_frames(summaries, oracle, curve_n):
@@ -557,7 +552,7 @@ def make_macros(reps_ok, n_anchor, n_total, n_curve_max, n_fixed, points, cc26, 
 
 # ---------------------------------------------------------------- preview
 
-PREVIEW_PREAMBLE = r"""\documentclass[10pt]{article}
+PREVIEW_PREAMBLE = r"""\documentclass[11pt]{article}
 \usepackage[portrait,margin=1in]{geometry}
 \usepackage{booktabs}
 \usepackage{array}
@@ -644,8 +639,10 @@ def run(results_dir: Path, out_dir: Path, curve_n: list, headline_n: int, compil
     t4, cc26 = make_t4(reps_ok, systems, headline_n, fold0_dirs == set(CC26_DIRS), setup)
     summaries, oracle = learning_curve_data(reps_ok, systems, curve_n, fixed_dirs)
     tables = {
-        "cc_calibration": make_t1(reps_ok, headline_n, LARGE_N, n_total, setup),
-        "benchmark_datasets": make_t2(reps_ok, systems, headline_n, LARGE_N, setup),
+        "cc_calibration": make_t1(reps_ok, headline_n, n_total, setup),
+        "benchmark_datasets": make_t2(reps_ok, systems, headline_n, setup, "tab:2-step:benchmark-datasets"),
+        "benchmark_datasets_large": make_t2(reps_ok, systems, LARGE_N, setup,
+                                            "tab:2-step:benchmark-datasets-large"),
         "learning_curve": make_t3(summaries, oracle, curve_n, len(fixed_dirs), setup),
         "cc26": t4,
     }
