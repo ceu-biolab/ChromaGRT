@@ -88,11 +88,22 @@ def test_anchor_selection_ignores_input_order_and_is_deterministic(strategy):
     assert len(set(first)) == 8
 
 
-def test_stratified_picks_one_id_per_bin():
-    chosen = set(select_anchor_ids(IDS, 8, "k", "stratified", SCORES))
-    ranked = IDS[np.lexsort((IDS, SCORES))]
-    for bin_ids in np.array_split(ranked, 8):
-        assert len(chosen & set(bin_ids)) == 1
+def test_stratified_picks_one_id_per_equal_width_bin():
+    chosen = select_anchor_ids(IDS, 8, "k", "stratified", SCORES)
+    edges = np.linspace(SCORES.min(), SCORES.max(), 9)
+    bins = np.clip(np.searchsorted(edges, SCORES, side="right") - 1, 0, 7)
+    chosen_bins = bins[np.isin(IDS, chosen)]
+    for b in range(8):
+        if (bins == b).any():
+            assert (chosen_bins == b).sum() >= 1  # every populated bin is represented
+    assert len(set(chosen)) == 8
+
+
+def test_stratified_fills_empty_bins_with_nearest_free_id():
+    ids = np.array([f"x{i}" for i in range(6)])
+    rt = np.array([0.0, 0.1, 0.2, 0.3, 9.9, 10.0])  # middle of the run is empty
+    chosen = set(select_anchor_ids(ids, 4, "k", "stratified", rt))
+    assert len(chosen) == 4 and {"x4", "x5"} <= chosen  # both late compounds are needed
 
 
 def test_anchor_selection_errors():

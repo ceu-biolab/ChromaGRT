@@ -6,9 +6,9 @@ Run from the repo root:
 Writes calibration_reps.tsv, systems.tsv and metadata.json to --out-dir. Aggregation
 (LaTeX tables) belongs to a separate script. All RT are in seconds; fits run in minutes.
 
-Anchors are selected by molecule_id (select_anchor_ids). With strategy "random" they are
-identical across models; with "stratified" they are bins of each model's own predicted RT,
-hence model-specific.
+Anchors are selected by molecule_id (select_anchor_ids) and are identical across models for
+both strategies: "random" (uniform) and "stratified" (equal-width bins of the observed RT,
+i.e. a designed calibrant set spanning the run).
 """
 import argparse
 import datetime
@@ -214,7 +214,7 @@ def save_fit_plot(plot_dir, fold, model, strategy, dir_id, rep, payload):
 
 def anchor_ids_for(system_rows, fold, dir_id, rep, n_anchor, strategy):
     return select_anchor_ids(system_rows.index.to_numpy(), n_anchor, f"cc|{fold}|{dir_id}|{rep}",
-                             strategy, scores=system_rows["pred_rt"].to_numpy())
+                             strategy, observed_rt=system_rows["rt"].to_numpy())
 
 
 def run_system(fold, cc_id, dir_id, system_by_model, gradient_seconds, args):
@@ -227,8 +227,8 @@ def run_system(fold, cc_id, dir_id, system_by_model, gradient_seconds, args):
     for strategy in args.strategies:
         for n_anchor in args.n_anchors:
             for rep in range(args.reps):
-                shared_anchors = None
-                if strategy == "random" and n_rows >= n_anchor + args.n_eval_min:  # same anchors for all models
+                shared_anchors = None  # both strategies use only ids / observed RT: same anchors for all models
+                if n_rows >= n_anchor + args.n_eval_min:
                     first = next(iter(system_by_model.values()))
                     shared_anchors = anchor_ids_for(first, fold, dir_id, rep, n_anchor, strategy)
                 for model, system_rows in system_by_model.items():
@@ -238,8 +238,7 @@ def run_system(fold, cc_id, dir_id, system_by_model, gradient_seconds, args):
                     if n_rows < n_anchor + args.n_eval_min:
                         rep_rows.append({**key, **skipped_row(n_rows)})
                         continue
-                    anchor_ids = shared_anchors if shared_anchors is not None else anchor_ids_for(
-                        system_rows, fold, dir_id, rep, n_anchor, strategy)
+                    anchor_ids = shared_anchors
                     row, payload = calibration_row(system_rows, anchor_ids, gradient_seconds)
                     rep_rows.append({**key, **row})
                     if (args.plot_dir and rep == 0 and n_anchor == PLOT_N_ANCHOR
