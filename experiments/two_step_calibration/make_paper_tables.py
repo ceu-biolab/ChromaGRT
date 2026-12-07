@@ -15,6 +15,10 @@ of scored compounds. Folds are then combined with these weights (weighted mean; 
 of the weighted mean square; spread = weighted SD across folds, as in summarize_kfold_results.py).
 Both the aggregate and the spread are finally averaged over draws (systems.tsv: a single draw).
 Significance: two-sided paired t-test on fold-level MAE averaged over draws (alpha = 0.05).
+
+If --post0392-dir exists (run_post0392_calibration.py), one more table is written for the post-0392
+cohort. There a "fold" is a checkpoint scored on the same systems, so checkpoints are combined by
+a plain mean and sample SD (as in Table R3.9b) instead of the weighted fold aggregate.
 """
 import argparse
 import json
@@ -33,6 +37,7 @@ from experiments.two_step_calibration.paper_figures import MODEL_LABELS, MODEL_O
 
 DEFAULT_RESULTS_DIR = Path("logs/two_step_calibration/cc")
 DEFAULT_OUT_DIR = DEFAULT_RESULTS_DIR / "paper"
+DEFAULT_POST0392_DIR = Path("logs/two_step_calibration/post0392")
 METRICS = ["MAE", "RMSE", "MRE", "bias", "nMAE"]
 ALPHA = 0.05
 LARGE_N = 30  # second anchor budget (supplementary benchmark table, macros)
@@ -151,6 +156,20 @@ def aggregate(draw_folds: pd.DataFrame) -> dict:
     MAE averaged over draws (used by the paired tests).
     """
     per_draw = [aggregate_folds(folds) for _, folds in draw_folds.groupby("rep")]
+    summary = {metric: tuple(sum(draw[metric][i] for draw in per_draw) / len(per_draw) for i in (0, 1))
+               for metric in METRICS}
+    summary["n_folds"] = draw_folds["fold"].nunique()
+    summary["MAE_by_fold"] = draw_folds.groupby("fold")["MAE"].mean()
+    return summary
+
+
+def aggregate_checkpoints(draw_folds: pd.DataFrame) -> dict:
+    """Plain mean and sample SD (ddof = 1) across checkpoints within each draw, averaged over draws.
+
+    Same return shape as `aggregate`; every checkpoint has the same weight (post-0392 cohort).
+    """
+    per_draw = [{metric: (checkpoints[metric].mean(), checkpoints[metric].std(ddof=1))
+                 for metric in METRICS} for _, checkpoints in draw_folds.groupby("rep")]
     summary = {metric: tuple(sum(draw[metric][i] for draw in per_draw) / len(per_draw) for i in (0, 1))
                for metric in METRICS}
     summary["n_folds"] = draw_folds["fold"].nunique()
@@ -336,6 +355,60 @@ def make_t1(reps_ok, n_anchor: int, n_total: int, setup: Setup) -> str:
         r"$t$-test, $\alpha=0.05$).",
         s=len(dirs), t=n_total, n=n_anchor, reps=setup.reps, emin=setup.n_eval_min)
     return table_environment(body, caption, "tab:2-step:cc-calibration")
+
+
+# ---------------------------------------------------------------- post-0392 table
+
+def summarize_checkpoints(reps_ok, model, n_anchor, prefix) -> dict:
+    rows = calibration_rows(reps_ok, model, "random", n_anchor)
+    return aggregate_checkpoints(fold_table(rows, prefix))
+
+
+def make_post0392_table(reps_ok, systems, n_anchor: int, setup: Setup) -> str:
+    """Uncalibrated vs calibrated (random anchors) for the post-0392 cohort; `fold` = checkpoint."""
+    assert_same_systems(reps_ok, "random", n_anchor)
+    n_dirs, n_conditions = systems.dir_id.nunique(), systems.cc_id.nunique()
+    assert calibratable_dirs(reps_ok, n_anchor) == set(systems.dir_id), "some datasets were not calibrated"
+    n_checkpoints = systems.fold.nunique()
+    n_observations = int(systems[(systems.fold == systems.fold.min()) & (systems.model == MODEL_ORDER[0])].n_rows.sum())
+    settings = [("Uncalibrated", "raw"), (f"{n_anchor} anchors (random)", "cal")]
+    summaries = {(m, label): summarize_checkpoints(reps_ok, m, n_anchor, prefix)
+                 for m in MODEL_ORDER for label, prefix in settings}
+    reference = {m: summarize_checkpoints(reps_ok, m, n_anchor, "raw") for m in MODEL_ORDER}
+    rows = []
+    for model in MODEL_ORDER:
+        row = {"Model": MODEL_LABELS[model]}
+        for label, prefix in settings:
+            marks = ""
+            if model != "graphormer_rt" and paired_p_value(
+                    summaries[(model, label)], summaries[("graphormer_rt", label)],
+                    f"post0392 {label}: {model} vs graphormer") < ALPHA:
+                marks += "*"
+            if prefix == "cal" and paired_p_value(
+                    summaries[(model, label)], reference[model], f"post0392 {label}: {model} vs uncalibrated") < ALPHA:
+                marks += r"\dagger"
+            row[label] = t1_cell(summaries[(model, label)], marks)
+        rows.append(row)
+    column_format = r"@{}>{\raggedright\arraybackslash}m{0.24\textwidth}*{2}{>{\centering\arraybackslash}X}@{}"
+    body = to_tabular(pd.DataFrame(rows), column_format, width=r"\textwidth", hline_between_rows=True)
+    first = calibration_rows(reps_ok, MODEL_ORDER[0], "random", n_anchor)
+    n_scored = int(first[(first.fold == first.fold.min()) & (first.rep == 0)].n_eval.sum())
+    caption = fill(
+        r"Retention-time prediction for the post-0392 hold-out cohort (@obs@ observations, @cc@ chromatographic "
+        r"conditions, @dirs@ datasets) before and after calibration with @n@ randomly drawn anchor compounds per "
+        r"dataset. The models are the @k@ checkpoints of the CC folds (ChromaGRT checkpoints from the CC ablation "
+        r"runs, Graphormer-RT checkpoints from the original benchmark), each scored on the whole cohort. "
+        r"Uncalibrated and calibrated predictions are scored on the same @scored@ non-anchor compounds, so the "
+        r"uncalibrated column differs from Table R3.9b, which uses all @obs@ observations. Each cell reports MAE, "
+        r"RMSE, MRE and nMAE on consecutive lines as mean $\pm$ sample standard deviation across the @k@ "
+        r"checkpoints, averaged over @reps@ anchor draws. MAE and RMSE are expressed in seconds, MRE and nMAE as "
+        r"percentages. An asterisk denotes a significant difference from Graphormer-RT in the same column, and a "
+        r"dagger a significant difference from the uncalibrated predictions of the same model, both in "
+        r"checkpoint-level MAE (two-sided paired $t$-test, $\alpha=0.05$). As all checkpoints are scored on the same "
+        r"compounds, the tests reflect the variation between checkpoints, not between datasets.",
+        obs=f"{n_observations:,}", cc=n_conditions, dirs=n_dirs, n=n_anchor, k=n_checkpoints,
+        scored=f"{n_scored:,}", reps=setup.reps)
+    return table_environment(body, caption, "tab:2-step:post0392-calibration")
 
 
 # ---------------------------------------------------------------- T2
@@ -618,7 +691,21 @@ def make_figures(out_dir, curve_frames, points, n_anchor):
                                      condition_limits(points), n_anchor)
 
 
-def run(results_dir: Path, out_dir: Path, curve_n: list, headline_n: int, compile_pdf: bool) -> None:
+def post0392_table(post0392_dir: Path, headline_n: int):
+    """The post-0392 table text, or None (with a note) if its results directory is missing."""
+    if not post0392_dir.is_dir():
+        print(f"Note: {post0392_dir} not found; skipping the post-0392 table.")
+        return None
+    reps_ok, systems, metadata = load_results(post0392_dir)
+    print("post-0392 fit flags (used):")
+    for model in MODEL_ORDER:
+        rows = calibration_rows(reps_ok, model, "random", headline_n)
+        print(f"  {model}: {rows.used.value_counts().to_dict()}")
+    return make_post0392_table(reps_ok, systems, headline_n, setup_from_metadata(metadata))
+
+
+def run(results_dir: Path, out_dir: Path, curve_n: list, headline_n: int, compile_pdf: bool,
+        post0392_dir: Path = DEFAULT_POST0392_DIR) -> None:
     reps_ok, systems, metadata = load_results(results_dir)
     setup = setup_from_metadata(metadata)
     n_total = systems.dir_id.nunique()
@@ -637,6 +724,9 @@ def run(results_dir: Path, out_dir: Path, curve_n: list, headline_n: int, compil
         "learning_curve": make_t3(summaries, oracle, curve_n, len(fixed_dirs), setup),
         "cc26": t4,
     }
+    post0392 = post0392_table(post0392_dir, headline_n)
+    if post0392 is not None:
+        tables["post0392_calibration"] = post0392
     for name, text in tables.items():
         write_text(out_dir / "tables" / f"{name}.tex", text)
 
@@ -698,6 +788,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--out-dir", type=Path, default=None, help="default: <results-dir>/paper")
     parser.add_argument("--curve-n", type=int, nargs="+", default=[5, 10, 15, 20, 30])
     parser.add_argument("--headline-n", type=int, default=15)
+    parser.add_argument("--post0392-dir", type=Path, default=DEFAULT_POST0392_DIR,
+                        help="results of run_post0392_calibration.py; skipped if missing (default: %(default)s)")
     parser.add_argument("--no-preview-pdf", action="store_true", help="write preview.tex but do not compile it")
     return parser.parse_args()
 
@@ -705,7 +797,8 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     out_dir = args.out_dir or args.results_dir / "paper"
-    run(args.results_dir, out_dir, args.curve_n, args.headline_n, not args.no_preview_pdf)
+    run(args.results_dir, out_dir, args.curve_n, args.headline_n, not args.no_preview_pdf,
+        args.post0392_dir)
 
 
 if __name__ == "__main__":

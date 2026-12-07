@@ -99,6 +99,26 @@ def save_fit_plot(plot_dir, fold, model, strategy, dir_id, rep, payload):
          f"MAE {raw['MAE']:.0f} -> {cal['MAE']:.0f} s ({info['used']})"])
 
 
+# ---------------------------------------------------------------- checks and gradients
+
+def check_models_agree(fold, frames):
+    """Identical molecule_id sets and rt per molecule_id (atol 0.01 s) across models."""
+    names = list(frames)
+    reference = frames[names[0]]
+    assert reference.index.is_unique, f"fold {fold}: duplicated molecule_id"
+    for name in names[1:]:
+        other = frames[name]
+        assert set(other.index) == set(reference.index), f"fold {fold}: {name} molecule_ids differ"
+        np.testing.assert_allclose(other.loc[reference.index, "rt"], reference["rt"],
+                                   rtol=0, atol=0.01, err_msg=f"fold {fold}: {name} rt differs")
+
+
+def gradient_seconds_by_dir(frame, time_columns, by=("dir_id",)):
+    """Max non-null `t [min]_N` per group `by` (values are seconds despite the name)."""
+    frame = frame.assign(gradient_seconds=frame[time_columns].max(axis=1))
+    return frame.groupby(list(by), as_index=False)["gradient_seconds"].max()
+
+
 # ---------------------------------------------------------------- main loop
 
 def run_system(fold, cc_id, dir_id, system_by_model, gradient_seconds, args, anchor_ids_for):

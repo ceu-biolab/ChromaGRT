@@ -42,7 +42,8 @@ import pandas as pd
 import scipy
 
 from experiments.two_step_calibration.calibration_core import (
-    REPS_COLUMNS, SECONDS_PER_MINUTE, SYSTEMS_COLUMNS, git_state, print_sanity, run_system)
+    REPS_COLUMNS, SECONDS_PER_MINUTE, SYSTEMS_COLUMNS, check_models_agree, git_state,
+    gradient_seconds_by_dir, print_sanity, run_system)
 from src.benchmarks.two_step_calibration import select_anchor_ids
 
 ALL_FOLDS = list(range(10))
@@ -142,18 +143,6 @@ def load_fold_predictions(fold, models, graphormer):
     return frames
 
 
-def check_models_agree(fold, frames):
-    """Identical molecule_id sets and rt per molecule_id (atol 0.01 s) across models."""
-    names = list(frames)
-    reference = frames[names[0]]
-    assert reference.index.is_unique, f"fold {fold}: duplicated molecule_id"
-    for name in names[1:]:
-        other = frames[name]
-        assert set(other.index) == set(reference.index), f"fold {fold}: {name} molecule_ids differ"
-        np.testing.assert_allclose(other.loc[reference.index, "rt"], reference["rt"],
-                                   rtol=0, atol=0.01, err_msg=f"fold {fold}: {name} rt differs")
-
-
 # ---------------------------------------------------------------- gradient lengths
 
 def read_gradient_table(data_root, folds):
@@ -166,8 +155,7 @@ def read_gradient_table(data_root, folds):
         frame = pd.read_csv(path, sep="\t", usecols=["cc_id", "molecule_id", *time_columns],
                             dtype={"molecule_id": str})
         frame["dir_id"] = frame["molecule_id"].str.slice(0, 4)
-        frame["gradient_seconds"] = frame[time_columns].max(axis=1)
-        rows.append(frame.groupby(["cc_id", "dir_id"], as_index=False)["gradient_seconds"].max())
+        rows.append(gradient_seconds_by_dir(frame, time_columns, by=["cc_id", "dir_id"]))
     return pd.concat(rows).groupby(["cc_id", "dir_id"], as_index=False)["gradient_seconds"].max()
 
 
