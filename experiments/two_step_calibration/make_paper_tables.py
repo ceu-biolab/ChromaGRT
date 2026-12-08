@@ -327,11 +327,10 @@ T1_CAPTION_CC = (
     r"calibration with @n@ anchor compounds per dataset, drawn at random or stratified by observed RT, on "
     r"the @s@ of @t@ held-out datasets with at least $@n@+@emin@$ test observations.")
 T1_CAPTION_SEEN = (
-    r"Retention-time prediction in the @scenario@ scenario, whose test compounds were measured under "
-    r"chromatographic conditions also represented in training, before and after calibration with @n@ anchor "
-    r"compounds per dataset and test fold, drawn at random or stratified by observed RT. Calibration was "
-    r"applied to the @pairs@ dataset--fold pairs with at least $@n@+@emin@$ test observations, from @s@ of the "
-    r"@t@ datasets and covering @share@\% of the test observations.")
+    r"Calibration in the @scenario@ scenario, whose test conditions are also represented in training, with "
+    r"@n@ anchors per dataset and test fold. Calibration was applied to the @pairs@ dataset--fold pairs with "
+    r"at least $@n@+@emin@$ test observations (@s@ of the @t@ datasets, @share@\% of the test observations). "
+    r"Layout, metrics and significance marks as in Table~\ref{tab:2-step:cc-calibration}.")
 T1_CAPTION_TAIL = (
     r" Uncalibrated and "
     r"calibrated predictions are scored on the same non-anchor compounds; the uncalibrated column uses "
@@ -386,7 +385,7 @@ def make_t1(reps_ok, n_anchor: int, n_total: int, setup: Setup, scenario: str = 
         ["fold", "dir_id"]).index.unique()
     model_systems = systems[systems.model == MODEL_ORDER[0]].set_index(["fold", "dir_id"])
     share = 100 * model_systems.n_rows[model_systems.index.isin(calibrated_pairs)].sum() / model_systems.n_rows.sum()
-    caption = fill(T1_CAPTION_SEEN + T1_CAPTION_TAIL, scenario=name, pairs=len(calibrated_pairs),
+    caption = fill(T1_CAPTION_SEEN, scenario=name, pairs=len(calibrated_pairs),
                    share=f"{share:.0f}", **values)
     if len(dagger_increases) == 1:  # all daggers point the same way: say which
         direction = "an increase" if dagger_increases.pop() else "a decrease"
