@@ -36,7 +36,7 @@ from experiments.two_step_calibration import paper_figures
 from experiments.two_step_calibration.paper_figures import MODEL_LABELS, MODEL_ORDER
 
 DEFAULT_RESULTS_DIR = Path("logs/two_step_calibration/cc")
-DEFAULT_OUT_DIR = DEFAULT_RESULTS_DIR / "paper"
+DEFAULT_OUT_DIR = Path("logs/two_step_calibration/paper")
 DEFAULT_POST0392_DIR = Path("logs/two_step_calibration/post0392")
 METRICS = ["MAE", "RMSE", "MRE", "bias", "nMAE"]
 ALPHA = 0.05
@@ -399,7 +399,7 @@ def make_post0392_table(reps_ok, systems, n_anchor: int, setup: Setup) -> str:
         r"dataset. The models are the @k@ checkpoints of the CC folds (ChromaGRT checkpoints from the CC ablation "
         r"runs, Graphormer-RT checkpoints from the original benchmark), each scored on the whole cohort. "
         r"Uncalibrated and calibrated predictions are scored on the same @scored@ non-anchor compounds, so the "
-        r"uncalibrated column differs from Table R3.9b, which uses all @obs@ observations. Each cell reports MAE, "
+        r"uncalibrated values differ from the hold-out errors computed over all @obs@ observations. Each cell reports MAE, "
         r"RMSE, MRE and nMAE on consecutive lines as mean $\pm$ sample standard deviation across the @k@ "
         r"checkpoints, averaged over @reps@ anchor draws. MAE and RMSE are expressed in seconds, MRE and nMAE as "
         r"percentages. An asterisk denotes a significant difference from Graphormer-RT in the same column, and a "
@@ -785,7 +785,7 @@ def report(reps_ok, headline_n, n_total, fixed_dirs, cc26, headline) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
-    parser.add_argument("--out-dir", type=Path, default=None, help="default: <results-dir>/paper")
+    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR, help="default: %(default)s")
     parser.add_argument("--curve-n", type=int, nargs="+", default=[5, 10, 15, 20, 30])
     parser.add_argument("--headline-n", type=int, default=15)
     parser.add_argument("--post0392-dir", type=Path, default=DEFAULT_POST0392_DIR,
@@ -796,8 +796,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    out_dir = args.out_dir or args.results_dir / "paper"
-    run(args.results_dir, out_dir, args.curve_n, args.headline_n, not args.no_preview_pdf,
+    run(args.results_dir, args.out_dir, args.curve_n, args.headline_n, not args.no_preview_pdf,
         args.post0392_dir)
 
 
