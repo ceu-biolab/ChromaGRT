@@ -1,4 +1,4 @@
-"""LaTeX tables, figures and macros for the anchor-based calibration (CC scenario).
+"""LaTeX tables, figures and macros for the anchor-based calibration (CC, post-0392, random, BM).
 
 Run from the repo root, in the chromagrt conda env:
     conda run -n chromagrt python -m experiments.two_step_calibration.make_paper_tables \
@@ -22,6 +22,10 @@ Significance: two-sided paired t-test on fold-level MAE averaged over draws (alp
 If --post0392-dir exists (run_post0392_calibration.py), one more table is written for the post-0392
 cohort. There a "fold" is a checkpoint scored on the same systems, so checkpoints are combined by
 a plain mean and sample SD (as in Table R3.9b) instead of the weighted fold aggregate.
+
+For each of random/ and bm_scaffold/ found under --scenarios-root (run_kfold_calibration.py), a
+Table 1 is written for that scenario, where conditions are also seen in training. Systems are
+dataset--fold pairs, aggregated across folds exactly as for CC.
 """
 import argparse
 import json
@@ -41,6 +45,10 @@ from experiments.two_step_calibration.paper_figures import MODEL_LABELS, MODEL_O
 DEFAULT_RESULTS_DIR = Path("logs/two_step_calibration/cc")
 DEFAULT_OUT_DIR = Path("logs/two_step_calibration/paper")
 DEFAULT_POST0392_DIR = Path("logs/two_step_calibration/post0392")
+DEFAULT_SCENARIOS_ROOT = Path("logs/two_step_calibration")  # random/ and bm_scaffold/ results
+# Scenarios with seen conditions: results subfolder -> (name in captions, table label).
+SEEN_CONDITION_SCENARIOS = {"random": ("random", "tab:2-step:random-calibration"),
+                            "bm_scaffold": ("BM", "tab:2-step:bm-calibration")}
 METRICS = ["MAE", "RMSE", "MRE", "bias", "nMAE"]
 ALPHA = 0.05
 LARGE_N = 30  # second anchor budget (supplementary benchmark table, macros)
@@ -314,7 +322,31 @@ def t1_cell(summary: dict, marks: str) -> str:
     return makecell(lines)
 
 
-def make_t1(reps_ok, n_anchor: int, n_total: int, setup: Setup) -> str:
+T1_CAPTION_CC = (
+    r"Retention-time prediction for held-out chromatographic conditions (CC scenario) before and after "
+    r"calibration with @n@ anchor compounds per dataset, drawn at random or stratified by observed RT, on "
+    r"the @s@ of @t@ held-out datasets with at least $@n@+@emin@$ test observations.")
+T1_CAPTION_SEEN = (
+    r"Retention-time prediction in the @scenario@ scenario, whose test compounds were measured under "
+    r"chromatographic conditions also represented in training, before and after calibration with @n@ anchor "
+    r"compounds per dataset and test fold, drawn at random or stratified by observed RT. Calibration was "
+    r"applied to the @pairs@ dataset--fold pairs with at least $@n@+@emin@$ test observations, from @s@ of the "
+    r"@t@ datasets and covering @share@\% of the test observations.")
+T1_CAPTION_TAIL = (
+    r" Uncalibrated and "
+    r"calibrated predictions are scored on the same non-anchor compounds; the uncalibrated column uses "
+    r"the compounds left by random anchors, and stratified results are tested against the uncalibrated "
+    r"predictions of their own non-anchor compounds. Each cell reports MAE, RMSE, MRE "
+    r"and nMAE on consecutive lines as weighted aggregate $\pm$ sample-count-weighted standard deviation "
+    r"across the ten test folds, averaged over @reps@ anchor draws. MAE and RMSE are expressed in seconds, "
+    r"MRE and nMAE as percentages. An asterisk denotes a significant difference from Graphormer-RT in the "
+    r"same column (uncalibrated or calibrated with the same anchors), and a dagger a significant difference "
+    r"from the uncalibrated predictions of the same model, both in fold-level MAE (two-sided paired "
+    r"$t$-test, $\alpha=0.05$).")
+
+
+def make_t1(reps_ok, n_anchor: int, n_total: int, setup: Setup, scenario: str = "cc", systems=None) -> str:
+    """Uncalibrated vs calibrated table. scenario 'cc' or a SEEN_CONDITION_SCENARIOS key (needs systems)."""
     settings = [("Uncalibrated", "random", "raw"),
                 (f"{n_anchor} anchors (random)", "random", "cal"),
                 (f"{n_anchor} anchors (stratified)", "stratified", "cal")]
@@ -326,38 +358,40 @@ def make_t1(reps_ok, n_anchor: int, n_total: int, setup: Setup) -> str:
     # Dagger reference: raw_* of exactly the same rows (strategy, draws, n_eval weights) as each column.
     reference = {(m, label): summarize(reps_ok, m, strategy, n_anchor, "raw", dirs)
                  for m in MODEL_ORDER for label, strategy, prefix in settings}
-    rows = []
+    tag = "T1" if scenario == "cc" else f"T1 {scenario}"
+    rows, dagger_increases = [], set()
     for model in MODEL_ORDER:
         row = {"Model": MODEL_LABELS[model]}
         for label, strategy, prefix in settings:
             marks = ""
             graph = summaries[("graphormer_rt", label)]
             if model != "graphormer_rt" and paired_p_value(
-                    summaries[(model, label)], graph, f"T1 {label}: {model} vs graphormer") < ALPHA:
+                    summaries[(model, label)], graph, f"{tag} {label}: {model} vs graphormer") < ALPHA:
                 marks += "*"
+            calibrated, uncalibrated = summaries[(model, label)], reference[(model, label)]
             if prefix == "cal" and paired_p_value(
-                    summaries[(model, label)], reference[(model, label)], f"T1 {label}: {model} vs uncalibrated") < ALPHA:
+                    calibrated, uncalibrated, f"{tag} {label}: {model} vs uncalibrated") < ALPHA:
                 marks += r"\dagger"
+                dagger_increases.add(bool((calibrated["MAE_by_fold"] - uncalibrated["MAE_by_fold"]).mean() > 0))
             row[label] = t1_cell(summaries[(model, label)], marks)
         rows.append(row)
     frame = pd.DataFrame(rows)
     column_format = r"@{}>{\raggedright\arraybackslash}m{0.24\textwidth}*{3}{>{\centering\arraybackslash}X}@{}"
     body = to_tabular(frame, column_format, width=r"\textwidth", hline_between_rows=True)
-    caption = fill(
-        r"Retention-time prediction for held-out chromatographic conditions (CC scenario) before and after "
-        r"calibration with @n@ anchor compounds per dataset, drawn at random or stratified by observed RT, on "
-        r"the @s@ of @t@ held-out datasets with at least $@n@+@emin@$ test observations. Uncalibrated and "
-        r"calibrated predictions are scored on the same non-anchor compounds; the uncalibrated column uses "
-        r"the compounds left by random anchors, and stratified results are tested against the uncalibrated "
-        r"predictions of their own non-anchor compounds. Each cell reports MAE, RMSE, MRE "
-        r"and nMAE on consecutive lines as weighted aggregate $\pm$ sample-count-weighted standard deviation "
-        r"across the ten test folds, averaged over @reps@ anchor draws. MAE and RMSE are expressed in seconds, "
-        r"MRE and nMAE as percentages. An asterisk denotes a significant difference from Graphormer-RT in the "
-        r"same column (uncalibrated or calibrated with the same anchors), and a dagger a significant difference "
-        r"from the uncalibrated predictions of the same model, both in fold-level MAE (two-sided paired "
-        r"$t$-test, $\alpha=0.05$).",
-        s=len(dirs), t=n_total, n=n_anchor, reps=setup.reps, emin=setup.n_eval_min)
-    return table_environment(body, caption, "tab:2-step:cc-calibration")
+    values = dict(s=len(dirs), t=n_total, n=n_anchor, reps=setup.reps, emin=setup.n_eval_min)
+    if scenario == "cc":
+        return table_environment(body, fill(T1_CAPTION_CC + T1_CAPTION_TAIL, **values), "tab:2-step:cc-calibration")
+    name, table_label = SEEN_CONDITION_SCENARIOS[scenario]
+    calibrated_pairs = calibration_rows(reps_ok, MODEL_ORDER[0], "random", n_anchor).set_index(
+        ["fold", "dir_id"]).index.unique()
+    model_systems = systems[systems.model == MODEL_ORDER[0]].set_index(["fold", "dir_id"])
+    share = 100 * model_systems.n_rows[model_systems.index.isin(calibrated_pairs)].sum() / model_systems.n_rows.sum()
+    caption = fill(T1_CAPTION_SEEN + T1_CAPTION_TAIL, scenario=name, pairs=len(calibrated_pairs),
+                   share=f"{share:.0f}", **values)
+    if len(dagger_increases) == 1:  # all daggers point the same way: say which
+        direction = "an increase" if dagger_increases.pop() else "a decrease"
+        caption += f" Here, every dagger marks {direction} in error after calibration."
+    return table_environment(body, caption, table_label)
 
 
 # ---------------------------------------------------------------- post-0392 table
@@ -707,8 +741,21 @@ def post0392_table(post0392_dir: Path, headline_n: int):
     return make_post0392_table(reps_ok, systems, headline_n, setup_from_metadata(metadata))
 
 
+def seen_condition_table(scenarios_root: Path, scenario: str, headline_n: int):
+    """Table 1 for a random/BM results folder, or None (with a note) if the folder is missing."""
+    results_dir = scenarios_root / scenario
+    if not results_dir.is_dir():
+        print(f"Note: {results_dir} not found; skipping the {scenario} table.")
+        return None
+    reps_ok, systems, metadata = load_results(results_dir)
+    if metadata.get("scenario") != scenario:
+        raise ValueError(f"{results_dir}/metadata.json is for scenario {metadata.get('scenario')!r}, not {scenario!r}")
+    return make_t1(reps_ok, headline_n, systems.dir_id.nunique(), setup_from_metadata(metadata),
+                   scenario=scenario, systems=systems)
+
+
 def run(results_dir: Path, out_dir: Path, curve_n: list, headline_n: int, compile_pdf: bool,
-        post0392_dir: Path = DEFAULT_POST0392_DIR) -> None:
+        post0392_dir: Path = DEFAULT_POST0392_DIR, scenarios_root: Path = DEFAULT_SCENARIOS_ROOT) -> None:
     reps_ok, systems, metadata = load_results(results_dir)
     setup = setup_from_metadata(metadata)
     n_total = systems.dir_id.nunique()
@@ -730,6 +777,10 @@ def run(results_dir: Path, out_dir: Path, curve_n: list, headline_n: int, compil
     post0392 = post0392_table(post0392_dir, headline_n)
     if post0392 is not None:
         tables["post0392_calibration"] = post0392
+    for scenario in SEEN_CONDITION_SCENARIOS:
+        table = seen_condition_table(scenarios_root, scenario, headline_n)
+        if table is not None:
+            tables[f"{scenario}_calibration"] = table
     for name, text in tables.items():
         write_text(out_dir / "tables" / f"{name}.tex", text)
 
@@ -793,6 +844,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--headline-n", type=int, default=15)
     parser.add_argument("--post0392-dir", type=Path, default=DEFAULT_POST0392_DIR,
                         help="results of run_post0392_calibration.py; skipped if missing (default: %(default)s)")
+    parser.add_argument("--scenarios-root", type=Path, default=DEFAULT_SCENARIOS_ROOT,
+                        help="folder with the random/ and bm_scaffold/ results of run_kfold_calibration.py; "
+                             "each is skipped if missing (default: %(default)s)")
     parser.add_argument("--no-preview-pdf", action="store_true", help="write preview.tex but do not compile it")
     return parser.parse_args()
 
@@ -800,7 +854,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     run(args.results_dir, args.out_dir, args.curve_n, args.headline_n, not args.no_preview_pdf,
-        args.post0392_dir)
+        args.post0392_dir, args.scenarios_root)
 
 
 if __name__ == "__main__":

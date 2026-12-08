@@ -50,3 +50,14 @@ def test_post0392_anchors_depend_only_on_system_dir_and_draw():
     first = post0392_anchor_ids(rows, "0394", 3, 15, "random")
     assert set(first) == set(post0392_anchor_ids(rows.iloc[::-1], "0394", 3, 15, "random"))
     assert set(first) != set(post0392_anchor_ids(rows, "0394", 4, 15, "random"))
+
+
+def test_seen_condition_table_is_skipped_when_results_are_missing(tmp_path):
+    assert tables.seen_condition_table(tmp_path, "random", 15) is None
+
+
+def test_seen_condition_table_rejects_results_of_another_scenario(tmp_path, monkeypatch):
+    (tmp_path / "random").mkdir()
+    monkeypatch.setattr(tables, "load_results", lambda _: (None, None, {"scenario": "cc"}))
+    with pytest.raises(ValueError, match="'cc', not 'random'"):
+        tables.seen_condition_table(tmp_path, "random", 15)
