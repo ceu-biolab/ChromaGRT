@@ -14,10 +14,12 @@ and Graphormer-RT run (SCENARIOS). Writes calibration_reps.tsv, systems.tsv and 
 metadata.json records the scenario, commit, inputs and time). Aggregation (LaTeX tables) belongs to
 a separate script. All RT are in seconds; fits run in minutes.
 
-Graphormer-RT predictions are joined to the benchmark rows by experiments.cc_ablations, which
-imports torch and the training stack. The joined predictions are cached once per scenario in
-<cache-dir>/graphormer_rt_<scenario>_test.tsv (--rebuild-graphormer-cache to refresh); later runs
-read the cache and need only numpy, scipy and pandas. The conda env has the training stack; with
+Graphormer-RT predictions are joined to the benchmark rows by experiments.cc_ablations
+(load_reference) for CC and by graphormer_predictions.py for random and BM, whose manifests that
+CC-only reader rejects. Both import torch and the training stack. The joined predictions are
+cached once per scenario in <cache-dir>/graphormer_rt_<scenario>_test.tsv
+(--rebuild-graphormer-cache to refresh); later runs read the cache and need only numpy, scipy
+and pandas. The conda env has the training stack; with
 uv, a first run or rebuild also needs --with scikit-learn==1.8.0 --with torch==2.10.0
 --with lightning==2.6.0 --with rdkit==2025.9.6.
 
@@ -119,11 +121,19 @@ def load_chromagrt(scenario, model, fold):
 
 
 def build_graphormer_predictions(scenario, data_root):
-    """All-fold Graphormer-RT test predictions (seconds), via experiments.cc_ablations.
+    """All-fold Graphormer-RT test predictions (seconds), joined to the split rows of each fold.
 
+    CC uses the shared experiments.cc_ablations.load_reference; random and BM use the local
+    graphormer_predictions.load_predictions, which accepts their manifests (see that module).
     The import pulls in the training stack (torch, lightning, rdkit, scikit-learn), so it
     is only done when the cache below is missing or a rebuild is requested.
     """
+    if scenario != "cc":
+        from experiments.two_step_calibration.graphormer_predictions import load_predictions
+        reference = load_predictions(
+            scenario, Path(SCENARIOS[scenario]["graphormer_run"]), asset_dir(scenario, data_root),
+            SCENARIOS[scenario]["manifest"])
+        return reference[GRAPHORMER_CACHE_COLUMNS]
     from experiments.cc_ablations.data import read_manifest, read_raw_conditions
     from experiments.cc_ablations.graphormer_reference import load_reference
     raw_root = data_root / "RepoRT_RP" / "raw_data"
