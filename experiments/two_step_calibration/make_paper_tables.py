@@ -1,10 +1,13 @@
 """LaTeX tables, figures and macros for the anchor-based calibration (CC scenario).
 
-Run from the repo root:
-    uv run --no-project --with numpy --with scipy --with pandas --with jinja2 --with matplotlib \
-        python -m experiments.two_step_calibration.make_paper_tables [--results-dir DIR] [--out-dir DIR]
+Run from the repo root, in the chromagrt conda env:
+    conda run -n chromagrt python -m experiments.two_step_calibration.make_paper_tables \
+        [--results-dir DIR] [--out-dir DIR]
+or with the equivalent pinned uv environment:
+    uv run --no-project --python 3.11 --with numpy==2.4.0 --with scipy==1.17.0 --with pandas==3.0.0 \
+        --with jinja2==3.1.6 --with matplotlib==3.10.0 python -m experiments.two_step_calibration.make_paper_tables
 
-Reads calibration_reps.tsv, systems.tsv and metadata.json written by run_cc_calibration.py and
+Reads calibration_reps.tsv, systems.tsv and metadata.json written by run_kfold_calibration.py and
 writes (overwriting) into --out-dir: tables/*.tex (complete table environments with PROPOSED
 captions), figures/*.{pdf,png} + figures/*_figure.tex snippets, two_step_macros.tex, preview.tex
 and (if pdflatex is available) preview.pdf.
@@ -106,7 +109,7 @@ def validate_inputs(reps_ok, setup: Setup, curve_n: list, headline_n: int, large
             rows = calibration_rows(reps_ok, model, strategy, n)
             if rows.empty:
                 raise ValueError(f"calibration_reps.tsv has no rows for model={model}, strategy={strategy}, "
-                                 f"n_anchor={n}; rerun run_cc_calibration.py with that setting or change "
+                                 f"n_anchor={n}; rerun run_kfold_calibration.py with that setting or change "
                                  f"--curve-n/--headline-n")
             missing = draws - set(rows.rep)
             if missing:

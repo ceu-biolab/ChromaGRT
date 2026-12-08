@@ -1,12 +1,14 @@
 """Anchor calibration of the post-0392 hold-out cohort: compute step (long tables only).
 
-Run from the repo root:
-    uv run --no-project --with numpy --with scipy --with pandas --with matplotlib \
-        python -m experiments.two_step_calibration.run_post0392_calibration
+Run from the repo root, in the chromagrt conda env:
+    conda run -n chromagrt python -m experiments.two_step_calibration.run_post0392_calibration
+or with the equivalent pinned uv environment:
+    uv run --no-project --python 3.11 --with numpy==2.4.0 --with scipy==1.17.0 --with pandas==3.0.0 \
+        --with matplotlib==3.10.0 python -m experiments.two_step_calibration.run_post0392_calibration
 
 Reads the predictions behind Table R3.9b (10 CC checkpoints x 4 models, curated cohort:
 decision == "main", population == "retained") and writes calibration_reps.tsv, systems.tsv and
-metadata.json to --out-dir, in the same format as run_cc_calibration.py. Nothing is retrained.
+metadata.json to --out-dir, in the same format as run_kfold_calibration.py. Nothing is retrained.
 
 The `fold` column holds the checkpoint index: every checkpoint scores the same systems. The anchor
 seed key `post0392|dir_id|rep` has no fold, so all checkpoints and models share the same anchors.

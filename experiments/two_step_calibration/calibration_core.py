@@ -3,7 +3,7 @@
 Metrics, the monotone-quadratic fit in minutes, per-system row builders and `run_system`
 (anchor draws x models for one system). The anchor seed key is supplied by the caller through
 `anchor_ids_for`, so each experiment script keeps its own key. All RT are in seconds; fits run
-in minutes. CC-specific loading and the CLI live in run_cc_calibration.py.
+in minutes. Scenario-specific loading and the CLI live in run_kfold_calibration.py.
 """
 import subprocess
 from pathlib import Path
