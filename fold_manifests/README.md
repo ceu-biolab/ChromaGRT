@@ -61,3 +61,19 @@ and per-fold manifests. Its generated split tables and master manifest retain
 the `cc_id`, `molecule_id`, and `inchi.std` identifiers for every observation.
 The command fails if any
 dataset row is absent from the fold manifest, or vice versa.
+
+## Post-0392 CC hold-out
+
+[`holdout-post-0392-v1`](holdout-post-0392-v1/) freezes the external
+evaluation cohort. Each of the ten checkpoints from the original CC
+benchmark was evaluated on the same observations. Use `population=retained`
+for the primary comparison (6,977 observations) and combine both populations
+for the early-elution sensitivity analysis (7,946 observations).
+
+`holdout.tsv` keeps the stable observation IDs used by the predictions.
+`cc_id_to_dir_id.tsv` maps each curated condition to its source directories.
+Read `dir_id` as text to preserve leading zeroes. The portable ZIP contains
+the inference inputs, fold-specific molecular-overlap labels, curation audit
+and reference metrics.
+The [hold-out workflow](../src/holdout_cc/README.md) documents how to export
+the two artefacts from the archived evaluation.
