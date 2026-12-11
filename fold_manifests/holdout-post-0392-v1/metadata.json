@@ -1,0 +1,42 @@
+{
+  "checkpoint_folds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "curation_code_revision": "e219f353720636d62119d67ab9cf63ca974cbb0a",
+  "data_archive": "chromagrt_holdout_post_0392_v1.zip",
+  "dataset_version": "holdout-post-0392-v1",
+  "directory_cutoff": "0392",
+  "files_sha256": {
+    "cc_id_to_dir_id.tsv": "fe4eea63d307580c52790534aee0e885c9ad01a9802825786c1edb814a75204d",
+    "holdout.tsv": "3d62b7b238f64d38c5297782e9fd23298a7a7f99a1f463d6caafccc37f2ac405"
+  },
+  "partition_policy": "Every observation is held out from every checkpoint training and validation partition.",
+  "populations": {
+    "early": {
+      "conditions": 12,
+      "directories": 13,
+      "observations": 969
+    },
+    "retained": {
+      "conditions": 38,
+      "directories": 40,
+      "observations": 6977
+    }
+  },
+  "reference_benchmark": "article-v1",
+  "repo_rt_revisions": {
+    "new_source_revision": "9de8d603377bbb6cc0f74e250eb7533fd8874df1",
+    "original_source_revision": "35b1bb689b310a2281f10efdcce223bb0007d74b"
+  },
+  "scenario": "cc",
+  "source_snapshot_sha256": "f7cbf800f8239367ae3477c865fc98f67828a0a4db88ff78e28c31ee5e98d11c"
+}

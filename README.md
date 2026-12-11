@@ -20,8 +20,10 @@ release of the curated ChromaGRT data is available through
   train/validation/test split.
 - `src/benchmarks/shared_folds`: construction and evaluation of the shared random,
   Bemis--Murcko, and chromatographic-condition folds.
-- `fold_manifests`: exact article fold assignments, versioned independently of
-  the separately distributed curated dataset.
+- `fold_manifests`: exact article fold assignments and the post-0392 hold-out
+  cohort, versioned independently of the separately distributed curated data.
+- [`src/holdout_cc`](src/holdout_cc/README.md): hold-out preparation, checkpoint
+  evaluation and reproducible export of the post-0392 manifest and data ZIP.
 - `src/benchmarks/graphormer_rt`: GraphormerRT adapter and local copy of the
   upstream code for comparative benchmark.
 
